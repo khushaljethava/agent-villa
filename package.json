@@ -1,0 +1,14 @@
+{
+  "name": "nexus-office",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "mock": "LLM_MODE=mock DEPLOY=0 node server.mjs",
+    "check": "node check.mjs"
+  },
+  "dependencies": {
+    "phaser": "^3.90.0",
+    "playwright": "^1.65.2"
+  }
+}
