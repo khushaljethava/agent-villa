@@ -15,13 +15,16 @@ const clients = new Set();
 let run = null; // { id, events, ctrl, done }
 await mkdir('runs', { recursive: true });
 
-function emit(e) {
-  const ev = { seq: run.events.length + 1, ts: Date.now(), run_id: run.id, actor: null, target: null, ...e };
-  run.events.push(ev);
-  appendFile(`runs/${run.id}.jsonl`, JSON.stringify(ev) + '\n').catch(() => {});
+// Bound to one run: a straggler from an old run (e.g. a parallel call still finishing after run.failed)
+// can't stamp its events with a newer run's id or reach clients watching the newer run.
+const emitter = r => e => {
+  const ev = { seq: r.events.length + 1, ts: Date.now(), run_id: r.id, actor: null, target: null, ...e };
+  r.events.push(ev);
+  appendFile(`runs/${r.id}.jsonl`, JSON.stringify(ev) + '\n').catch(() => {});
+  if (r !== run) return;
   const line = `data: ${JSON.stringify(ev)}\n\n`;
   for (const c of clients) c.write(line);
-}
+};
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
   '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.jsonl': 'text/plain; charset=utf-8' };
@@ -64,7 +67,7 @@ http.createServer(async (req, res) => {
       await mkdir(`runs/${id}`, { recursive: true });
       for (const c of clients) c.write(`data: ${JSON.stringify({ type: 'run.reset', run_id: id, mode: MODE, deploy: DEPLOY })}\n\n`);
       const current = run;
-      runCompany({ idea: idea.trim(), emit, signal: run.ctrl.signal, deployOn: DEPLOY, localBase: `http://127.0.0.1:${PORT}`, runDir: `runs/${id}` })
+      runCompany({ idea: idea.trim(), emit: emitter(current), signal: run.ctrl.signal, deployOn: DEPLOY, localBase: `http://127.0.0.1:${PORT}`, runDir: `runs/${id}` })
         .finally(() => { current.done = true; });
       return send(res, 200, { id });
     }
@@ -80,6 +83,7 @@ http.createServer(async (req, res) => {
     if (p.startsWith('/runs/')) return serve(res, 'runs', p.slice(5));
     if (p.startsWith('/ws/')) return serve(res, 'workspaces', p.slice(3));
     if (p === '/vendor/phaser.js') return serve(res, 'node_modules/phaser/dist', '/phaser.min.js');
+    if (p.startsWith('/vendor/three/')) return serve(res, 'node_modules/three', p.slice('/vendor/three'.length)); // build/ + examples/jsm/
     return serve(res, 'public', p);
   } catch (e) {
     send(res, 500, String(e.message));

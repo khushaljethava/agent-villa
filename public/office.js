@@ -1,7 +1,8 @@
 // NEXUS office — isometric cutaway (anidoodle `isometric` hand): flat vector planes on a true 2:1 grid,
 // three tones per material (top lightest, +y face middle, +x face darkest), crisp edges, no contour, no gradients.
 // The 60×32 logic grid (rooms, seats, A*) is unchanged; only projection + drawing are new.
-const W = 60, H = 32, U = 20, ZK = 1.2247 * U;            // U = half tile width; ZK = one unit of height in px
+export const W = 60, H = 32;
+const U = 20, ZK = 1.2247 * U;            // U = half tile width; ZK = one unit of height in px
 const OX = H * U + 40, OY = 150;
 const CW = (W + H) * U + 80, CH = OY + (W + H) * U / 2 + 70;
 const P = (x, y, z = 0) => [OX + (x - y) * U, OY + (x + y) * U / 2 - z * ZK];
@@ -24,7 +25,7 @@ const MAT = {
   cup: { top: 0xffffff, left: 0xe5e7eb, right: 0xd1d5db },
   slabL: 0x2a3247, slabR: 0x222839,
 };
-const ROOMS = [
+export const ROOMS = [
   { key: 'ceo', name: 'CEO', x: 1, y: 1, w: 9, h: 12, floor: '#9a7350', mat: 'plank' },
   { key: 'exec', name: 'CTO · COO', x: 10, y: 1, w: 11, h: 12, floor: '#8a7158', mat: 'plank' },
   { key: 'conf', name: 'Conference', x: 21, y: 1, w: 16, h: 12, floor: '#7a6a8c', mat: 'carpet' },
@@ -36,28 +37,31 @@ const ROOMS = [
   { key: 'growth', name: 'Growth & Sales', x: 40, y: 18, w: 10, h: 13, floor: '#a07468', mat: 'carpet' },
   { key: 'reception', name: 'Reception', x: 50, y: 18, w: 9, h: 13, floor: '#8a7f9e', mat: 'plank' },
 ];
-const SEATS = {
+export const SEATS = {
   ceo: [[5, 6]], exec: [[13, 6], [17, 6]], product: [[39, 6], [42, 6], [45, 6]],
   eng: [[3, 23], [6, 23], [9, 23], [12, 23]], qa: [[17, 23], [20, 23], [23, 23], [26, 23]],
   devops: [[31, 23], [34, 23], [37, 23]], growth: [[42, 23], [45, 23], [47, 23]],
 };
-const CONF_SEATS = [[23, 6], [25, 4], [27, 4], [29, 4], [31, 4], [34, 6], [25, 8], [27, 8], [29, 8], [31, 8]];
-const FOUNDER = [54, 24];
+export const CONF_SEATS = [[23, 6], [25, 4], [27, 4], [29, 4], [31, 4], [34, 6], [25, 8], [27, 8], [29, 8], [31, 8]];
+export const FOUNDER = [54, 24];
 const STATE_COLOR = { idle: 0x94a3b8, thinking: 0xfacc15, working: 0x22d3ee, talking: 0x4ade80, meeting: 0xa78bfa, blocked: 0xef4444, done: 0x4ade80, walking: 0xcbd5e1 };
 const D = (x, y) => (x + y) * 10;                         // painter depth of a tile's diagonal
-const FONT = 'Inter, ui-sans-serif, system-ui, sans-serif';
+const FONT = '"Roboto Flex", Roboto, ui-sans-serif, system-ui, sans-serif'; // same face the page loads
+// ponytail: read once at load; a live OS toggle needs a reload.
+const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const CLICK_SLOP = 6; // px a pointer may move between down and up and still count as a click (not a pan)
 
-export function createOffice(parent, roster, { onSelect, onRoom }) {
+export function createOffice(parent, roster, { onSelect, onRoom, onState = () => {} }) {
   return new Promise(resolveApi => {
     new Phaser.Game({
       type: Phaser.AUTO, parent, width: CW, height: CH, backgroundColor: '#1b2030', antialias: true,
       scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-      scene: { create() { resolveApi(build(this, roster, onSelect, onRoom)); }, update(t) { this.tick?.(t); } },
+      scene: { create() { resolveApi(build(this, roster, onSelect, onRoom, onState)); }, update(t) { this.tick?.(t); } },
     });
   });
 }
 
-function build(scene, roster, onSelect, onRoom) {
+function build(scene, roster, onSelect, onRoom, onState) {
   // ---------- logic grid (unchanged rules) ----------
   const grid = Array.from({ length: H }, () => Array(W).fill(0));
   for (let x = 0; x < W; x++) grid[0][x] = grid[H - 1][x] = 1;
@@ -194,7 +198,7 @@ function build(scene, roster, onSelect, onRoom) {
       leds.push(l);
     }
   }
-  leds.forEach((l, i) => scene.tweens.add({ targets: l, alpha: 0.15, duration: 300 + ((i * 97) % 900), yoyo: true, repeat: -1, delay: (i * 131) % 1200 }));
+  if (!REDUCE) leds.forEach((l, i) => scene.tweens.add({ targets: l, alpha: 0.15, duration: 300 + ((i * 97) % 900), yoyo: true, repeat: -1, delay: (i * 131) % 1200 }));
   // whiteboards (Eng + QA)
   const wb = (x0, y, lines) => {
     for (let x = x0; x < x0 + 4; x++) block(x, y);
@@ -221,7 +225,7 @@ function build(scene, roster, onSelect, onRoom) {
 
   // ---------- characters (vector, front/back views) ----------
   const people = [...roster, { id: 'founder', name: 'You', role: 'Founder', room: 'reception', look: { skin: '#e0b18f', hair: '#1f1f1f', style: 'short', shirt: '#f59e0b', pants: '#1e293b' } }];
-  const roomFill = {}, chars = {}; let selId = null;
+  const roomFill = {}, chars = {}; let selId = null, bubbleZ = 0, lastFocus = -1e9;
   for (const p of people) {
     const seat = p.id === 'founder' ? FOUNDER : SEATS[p.room][(roomFill[p.room] = (roomFill[p.room] ?? -1) + 1)];
     desk(seat, p.id);
@@ -232,7 +236,7 @@ function build(scene, roster, onSelect, onRoom) {
     const label = scene.add.text(0, 0, p.name, { fontFamily: FONT, fontSize: '10px', fontStyle: '600', color: '#ffffff', backgroundColor: '#0f172acc', padding: { x: 5, y: 2 }, resolution: 2 }).setOrigin(0.5, 0).setAlpha(0.85);
     const think = scene.add.text(0, 0, '•••', { fontFamily: FONT, fontSize: '13px', fontStyle: '800', color: '#713f12', backgroundColor: '#fef08a', padding: { x: 7, y: 1 }, resolution: 2 }).setOrigin(0.5, 1).setVisible(false);
     const c = chars[p.id] = { p, s, shadow, dot, label, think, seat, tx: seat[0], ty: seat[1], fx: seat[0] + 0.5, fy: seat[1] + 0.5, dir: 'back', flip: false, state: 'idle', after: null, bubble: null, phase: Math.random() * 6 };
-    s.on('pointerdown', () => onSelect(p.id));
+    s.on('pointerup', ptr => ptr.getDistance() < CLICK_SLOP && onSelect(p.id)); // a drag is a pan, not a click
     s.on('pointerover', () => { c.hover = true; label.setAlpha(1); });
     s.on('pointerout', () => { c.hover = false; label.setAlpha(0.85); });
     anim(c);
@@ -241,7 +245,7 @@ function build(scene, roster, onSelect, onRoom) {
   // conference room clickable (polygon hit area on the floor)
   const conf = ROOMS.find(r => r.key === 'conf');
   const confPoly = new Phaser.Geom.Polygon([P(conf.x, conf.y), P(conf.x + conf.w, conf.y), P(conf.x + conf.w, conf.y + conf.h), P(conf.x, conf.y + conf.h)].map(([x, y]) => ({ x, y })));
-  scene.add.zone(0, 0, CW, CH).setOrigin(0).setDepth(-99).setInteractive(confPoly, Phaser.Geom.Polygon.Contains).on('pointerdown', () => onRoom('conf'));
+  scene.add.zone(0, 0, CW, CH).setOrigin(0).setDepth(-99).setInteractive(confPoly, Phaser.Geom.Polygon.Contains).on('pointerup', ptr => ptr.getDistance() < CLICK_SLOP && onRoom('conf'));
 
   // ---------- light: day/night from the real clock ----------
   const night = scene.add.rectangle(0, 0, CW, CH, 0x141d3d, 0).setOrigin(0).setDepth(60000);
@@ -273,7 +277,7 @@ function build(scene, roster, onSelect, onRoom) {
   paintSky(); paintClock();
   scene.time.addEvent({ delay: 1000, loop: true, callback: paintClock });
   scene.time.addEvent({ delay: 60000, loop: true, callback: paintSky });
-  scene.time.addEvent({ delay: 650, loop: true, callback: () => { // espresso steam: ambient, not an employee
+  if (!REDUCE) scene.time.addEvent({ delay: 650, loop: true, callback: () => { // espresso steam: ambient, not an employee
     const [x, y] = P(50.5, 2.45, 1.55);
     const puff = scene.add.circle(x + (Math.random() - 0.5) * 4, y, 3 + Math.random() * 2, 0xffffff, 0.6).setDepth(D(50, 2) + 4);
     scene.tweens.add({ targets: puff, y: y - 36, x: puff.x + (Math.random() - 0.5) * 12, alpha: 0, scale: 2.4, duration: 2300, ease: 'Sine.easeOut', onComplete: () => puff.destroy() });
@@ -289,9 +293,9 @@ function build(scene, roster, onSelect, onRoom) {
   scene.tick = (t) => {
     for (const c of Object.values(chars)) {
       const [x, y] = P(c.fx, c.fy);
-      const walking = c.state === 'walking', step = Math.abs(Math.sin(t / 95 + c.phase));
-      const bob = walking ? -step * 3.5 : c.state === 'done' ? -Math.abs(Math.sin(t / 180 + c.phase)) * 7 : 0;
-      const breathe = walking ? 1 - step * 0.03 : 1 + Math.sin(t / 700 + c.phase) * 0.012 + (c.state === 'talking' ? Math.sin(t / 110) * 0.025 : 0);
+      const walking = c.state === 'walking', step = REDUCE ? 0 : Math.abs(Math.sin(t / 95 + c.phase));
+      const bob = REDUCE ? 0 : walking ? -step * 3.5 : c.state === 'done' ? -Math.abs(Math.sin(t / 180 + c.phase)) * 7 : 0;
+      const breathe = REDUCE ? 1 : walking ? 1 - step * 0.03 : 1 + Math.sin(t / 700 + c.phase) * 0.012 + (c.state === 'talking' ? Math.sin(t / 110) * 0.025 : 0);
       c.s.setPosition(x, y + bob).setScale(0.62 * (c.flip ? -1 : 1), 0.62 * breathe);
       const depth = (c.fx + c.fy - 1) * 10 + 5;
       c.s.setDepth(depth);
@@ -312,6 +316,7 @@ function build(scene, roster, onSelect, onRoom) {
     else { if (atDesk && c.state === 'idle') { c.dir = 'front'; c.flip = false; } c.s.stop(); c.s.setTexture(`${id}-${c.dir}-idle`); }
     c.dot.setFillStyle(STATE_COLOR[c.state] ?? STATE_COLOR.idle);
     c.think.setVisible(c.state === 'thinking' && !c.bubble);
+    if (c.shown !== c.state) { c.shown = c.state; onState(id, c.state); } // panel mirrors what the office shows
   }
   const faceTo = (c, dx, dy) => {
     if (Math.abs(dx) >= Math.abs(dy)) { c.dir = dx > 0 ? 'front' : 'back'; c.flip = dx < 0; }
@@ -321,34 +326,43 @@ function build(scene, roster, onSelect, onRoom) {
 
   async function walkTo(id, tx, ty, speed = 1, look) {
     const c = chars[id]; if (!c) return;
-    const path = astar(grid, c.tx, c.ty, tx, ty);
+    const tok = c.walk = {}; c.dest = [tx, ty]; // a newer walk or teleportHome replaces the token and ends this one
+    const path = REDUCE ? null : astar(grid, c.tx, c.ty, tx, ty);
     if (!path) { c.tx = tx; c.ty = ty; c.fx = tx + 0.5; c.fy = ty + 0.5; }
     else if (path.length) {
       const prev = c.state; c.state = 'walking'; c.think.setVisible(false);
       for (const [x, y] of path) {
+        if (c.walk !== tok) return;
         const od = c.dir, of = c.flip;
         faceTo(c, x - c.tx, y - c.ty);
         if (od !== c.dir || of !== c.flip || !c.s.anims.isPlaying) anim(c);
         c.tx = x; c.ty = y;
         await tween(c, { fx: x + 0.5, fy: y + 0.5, duration: 125 / speed });
       }
+      if (c.walk !== tok) return;
       c.state = c.after ?? (prev === 'walking' ? 'idle' : prev); c.after = null;
     }
     if (look) faceTo(c, look[0] - c.tx, look[1] - c.ty);
     anim(c);
   }
   const free = (x, y) => grid[y]?.[x] === 0;
-  const besides = id => { const [x, y] = chars[id].seat; return [[x + 1, y], [x - 1, y], [x, y + 1]].find(([a, b]) => free(a, b)) || [x, y + 1]; };
+  // A free tile near the target's desk that no other character is standing on or walking to.
+  const taken = (me, a, b) => Object.values(chars).some(o => o.p.id !== me && ((o.dest?.[0] === a && o.dest?.[1] === b) || (o.tx === a && o.ty === b)));
+  const besides = (me, id) => {
+    const [x, y] = chars[id].seat;
+    const ring = [[x + 1, y], [x - 1, y], [x, y + 1], [x + 1, y + 1], [x - 1, y + 1], [x, y + 2], [x + 1, y + 2], [x - 1, y + 2], [x + 2, y], [x - 2, y]];
+    return ring.find(([a, b]) => free(a, b) && !taken(me, a, b)) || ring.find(([a, b]) => free(a, b)) || [x, y + 1];
+  };
   const cafeSpots = []; for (let y = 4; y <= 11; y++) for (let x = 49; x <= 57; x++) if (free(x, y)) cafeSpots.push([x, y]);
 
   return {
     ids: Object.keys(chars),
     home: (id, sp) => walkTo(id, ...chars[id].seat, sp, [chars[id].seat[0], chars[id].seat[1] - 1]),
-    visit: (id, target, sp) => chars[target] ? walkTo(id, ...besides(target), sp, chars[target].seat) : Promise.resolve(),
+    visit: (id, target, sp) => chars[target] ? walkTo(id, ...besides(id, target), sp, chars[target].seat) : Promise.resolve(),
     toConf: (id, i, sp) => walkTo(id, ...CONF_SEATS[i % CONF_SEATS.length], sp, [28.5, 6]),
     toCafe: (id, i, sp) => walkTo(id, ...cafeSpots[(i * 7) % cafeSpots.length], sp, [53, 13]),
     toFounder: (id, sp) => walkTo(id, FOUNDER[0] + 1, FOUNDER[1], sp, FOUNDER),
-    teleportHome(id) { const c = chars[id]; c.tx = c.seat[0]; c.ty = c.seat[1]; c.fx = c.tx + 0.5; c.fy = c.ty + 0.5; c.dir = 'back'; c.flip = false; c.state = 'idle'; c.after = null; anim(c); this.bubble(id, null); },
+    teleportHome(id) { const c = chars[id]; c.walk = null; c.dest = null; scene.tweens.killTweensOf(c); c.tx = c.seat[0]; c.ty = c.seat[1]; c.fx = c.tx + 0.5; c.fy = c.ty + 0.5; c.dir = 'back'; c.flip = false; c.state = 'idle'; c.after = null; anim(c); this.bubble(id, null); },
     state(id, st) { const c = chars[id]; if (!c) return; if (c.state === 'walking') { c.after = st; return; } c.state = st; anim(c); },
     getState: id => chars[id]?.state,
     bubble(id, text, kind = 'say', ms = 3500) {
@@ -356,13 +370,14 @@ function build(scene, roster, onSelect, onRoom) {
       if (c.bubble) { const old = c.bubble; c.bubble = null; scene.tweens.add({ targets: old, alpha: 0, duration: 120, onComplete: () => old.destroy() }); }
       if (!text) { anim(c); return; }
       const [bg, fg] = { say: [0xffffff, '#0f172a'], info: [0xeef2ff, '#312e81'], bug: [0xfee2e2, '#991b1b'], ok: [0xdcfce7, '#166534'] }[kind] || [0xffffff, '#0f172a'];
-      const t = String(text), short = t.length > 120 ? t.slice(0, 117) + '…' : t;
-      const txt = scene.add.text(0, -14, short, { fontFamily: FONT, fontSize: '12px', color: fg, wordWrap: { width: 190 }, lineSpacing: 2, resolution: 2 }).setOrigin(0.5, 1);
+      // Desks sit ~60px apart, so keep bubbles narrow and short; the full text is in the feed and inspector.
+      const t = String(text), short = t.length > 80 ? t.slice(0, 77) + '…' : t;
+      const txt = scene.add.text(0, -14, short, { fontFamily: FONT, fontSize: '12px', color: fg, wordWrap: { width: 150 }, lineSpacing: 2, resolution: 2 }).setOrigin(0.5, 1);
       const w = txt.width + 20, h = txt.height + 12;
       const g = scene.add.graphics();
       g.fillStyle(0x0b1020, 0.2).fillRoundedRect(-w / 2 + 2, -h - 8 + 3, w, h, 10);
       g.fillStyle(bg, 1).fillRoundedRect(-w / 2, -h - 8, w, h, 10).fillTriangle(-7, -9, 7, -9, 0, 0);
-      const b = c.bubble = scene.add.container(0, 0, [g, txt]).setDepth(90000 + c.fx + c.fy).setScale(0.5).setAlpha(0);
+      const b = c.bubble = scene.add.container(0, 0, [g, txt]).setDepth(90000 + (++bubbleZ % 9000)).setScale(0.5).setAlpha(0); // newest bubble on top
       c.think.setVisible(false);
       scene.tweens.add({ targets: b, scale: 1, alpha: 1, duration: 280, ease: 'Back.easeOut' });
       scene.time.delayedCall(ms, () => { if (c.bubble === b) { c.bubble = null; anim(c); scene.tweens.add({ targets: b, alpha: 0, scale: 0.92, y: b.y - 6, duration: 220, onComplete: () => b.destroy() }); } });
@@ -401,9 +416,14 @@ function build(scene, roster, onSelect, onRoom) {
       scene.tweens.add({ targets: e, scaleX: 3.2, scaleY: 3.2, alpha: 0, duration: 900, ease: 'Cubic.easeOut', onComplete: () => e.destroy() });
     },
     confScreen(on) { scene.tweens.add({ targets: confScreen, alpha: on ? 1 : 0.15, duration: 600 }); },
-    select(id) { selId = id; for (const c of Object.values(chars)) { c.s.setTint(c.p.id === id ? 0xfff1c1 : 0xffffff); c.label.setBackgroundColor(c.p.id === id ? '#7c3aed' : '#0f172acc'); } if (id) this.focus(id); },
-    focus(id) { const c = chars[id]; if (c && cam.zoom > 1.1) { const [x, y] = P(c.fx, c.fy); cam.pan(x, y - 30, 700, 'Sine.easeInOut'); } },
+    select(id) { selId = id; for (const c of Object.values(chars)) { c.s.setTint(c.p.id === id ? 0xfff1c1 : 0xffffff); c.label.setBackgroundColor(c.p.id === id ? '#7c3aed' : '#0f172acc'); } if (id) this.focus(id, true); },
+    // Throttled so parallel stages don't swing the camera between people every few hundred ms.
+    focus(id, force) {
+      const c = chars[id]; if (!c || cam.zoom <= 1.1 || (!force && scene.time.now - lastFocus < 1500)) return;
+      lastFocus = scene.time.now; const [x, y] = P(c.fx, c.fy); cam.pan(x, y - 30, REDUCE ? 0 : 700, 'Sine.easeInOut');
+    },
     confetti() {
+      if (REDUCE) return;
       const [x, y] = P(53, 7, 3);
       const e = scene.add.particles(x, y, 'confetti', { speed: { min: 140, max: 380 }, angle: { min: 200, max: 340 }, gravityY: 420, lifespan: 2800, rotate: { start: 0, end: 540 },
         tint: [0x8b5cf6, 0xf59e0b, 0x22c55e, 0x38bdf8, 0xf43f5e, 0xfacc15], scale: { min: 0.8, max: 1.6 }, emitting: false }).setDepth(95000);
@@ -472,7 +492,7 @@ function drawPerson(g, L, f) {
 
 // ---------- A* on the tile grid (4-neighbour) ----------
 // ponytail: linear-scan open list; fine for a 60×32 grid, swap in a heap if the map grows a lot.
-function astar(grid, sx, sy, tx, ty) {
+export function astar(grid, sx, sy, tx, ty) {
   if (sx === tx && sy === ty) return [];
   const key = (x, y) => y * W + x;
   const open = [[sx, sy]], gs = new Map([[key(sx, sy), 0]]), from = new Map(), closed = new Set();

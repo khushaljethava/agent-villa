@@ -56,7 +56,50 @@
   #stage { grid-area: stage; position: relative; background: #1b2030; overflow: hidden; border-radius: 16px 0 0 0; }
   body.no-side #stage, body.immersive #stage { border-radius: 0; }
   #stage canvas { display: block; }
-  #hint { position: absolute; left: 16px; bottom: 16px; color: var(--on3); font-size: 12px; pointer-events: none; }
+  /* 3D office: WebGL canvas + an HTML overlay for name tags, bubbles and signs (positioned by CSS2DRenderer) */
+  .o3-canvas, .o3-overlay { position: absolute; inset: 0; }
+  .o3-overlay { pointer-events: none; z-index: 1; background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(10,12,20,.55)); } /* vignette toward the night colour, never pure black */
+  .o3-tag { display: flex; flex-direction: column; align-items: center; gap: 4px; font: 500 12px/1.35 "Roboto Flex", system-ui, sans-serif; }
+  .o3-name { display: flex; align-items: center; gap: 5px; padding: 0; border-radius: 10px; color: #fff; font-size: 11px; font-weight: 600; }
+  .o3-name i { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid #fff; }
+  .o3-tag[data-state="idle"] .o3-name i { display: none; }
+  .o3-name span { display: none; }
+  .o3-name.show { padding: 2px 8px 2px 6px; background: #0f172acc; } .o3-name.show span { display: inline; }
+  .o3-tag[data-state="idle"] .o3-name.show { padding-left: 8px; }
+  .o3-name.sel { background: #7c3aed; padding: 2px 8px 2px 6px; } .o3-name.sel span { display: inline; }
+  .o3-bubble { max-width: 170px; padding: 6px 10px; border-radius: 10px; background: #fff; color: #0f172a; box-shadow: 0 4px 10px rgba(0,0,0,.3); position: relative; text-align: center;
+    animation: o3-pop .28s cubic-bezier(.3,1.5,.6,1); transition: opacity .2s, transform .2s; }
+  .o3-bubble::after { content: ""; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: inherit; }
+  .o3-bubble { border-top-color: #fff; } .o3-bubble.info { background: #eef2ff; color: #312e81; border-top-color: #eef2ff; }
+  .o3-bubble.bug { background: #fee2e2; color: #991b1b; border-top-color: #fee2e2; } .o3-bubble.ok { background: #dcfce7; color: #166534; border-top-color: #dcfce7; }
+  .o3-bubble.out { opacity: 0; transform: translateY(-6px) scale(.95); }
+  .o3-think { display: flex; gap: 4px; padding: 5px 8px; border-radius: 10px; background: #fef08a; } .o3-think[hidden] { display: none; }
+  .o3-think i { width: 6px; height: 6px; border-radius: 50%; background: #713f12; animation: o3-dot 1s infinite; } .o3-think i:nth-child(2) { animation-delay: .15s; } .o3-think i:nth-child(3) { animation-delay: .3s; }
+  .o3-alarm { padding: 0 8px; border-radius: 6px; background: #ef4444; color: #fff; font-size: 18px; font-weight: 800; animation: o3-bounce .45s infinite alternate; }
+  .o3-float { padding: 2px 6px; border-radius: 6px; background: #ffffffee; color: #0369a1; font-size: 11px; font-weight: 800; animation: o3-rise 1.7s ease-in forwards; }
+  .o3-sign { padding: 3px 8px; border-radius: 6px; background: #1b2030cc; color: #f1e6d2; font: 700 10px/1.2 "Roboto Flex", system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+  .o3-emote { font-size: 26px; animation: o3-rise 1.6s ease-out forwards; filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
+  .o3-peek { position: absolute; z-index: 6; max-width: 280px; padding: 8px 10px; border-radius: 10px; background: #0f172aee; color: #e2e8f0; font: 500 12px/1.4 "Roboto Flex", system-ui, sans-serif; white-space: pre-line; pointer-events: none; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+  .o3-peek[hidden] { display: none; }
+  .o3-map { position: absolute; left: 16px; bottom: 56px; z-index: 4; padding: 6px; border-radius: 14px; background: var(--s2); box-shadow: 0 6px 18px rgba(0,0,0,.3); }
+  .o3-map canvas { display: block; width: 192px; height: auto; border-radius: 8px; cursor: crosshair; }
+  .o3-cam, .o3-react { display: flex; gap: 4px; }
+  .o3-cam { margin-top: 6px; }
+  .o3-cam button, .o3-react button { flex: 1; height: 28px; padding: 0 8px; border: 0; border-radius: 10px; background: none; color: var(--on2); font-size: 12px; cursor: pointer; }
+  .o3-cam button:hover, .o3-react button:hover { background: var(--s4); color: var(--on); }
+  .o3-cam button[aria-pressed="true"] { background: var(--primary-c); color: var(--on-primary-c); }
+  .o3-react { position: absolute; right: 16px; bottom: 60px; z-index: 5; padding: 4px; border-radius: 14px; background: var(--s2); }
+  .o3-react button { font-size: 16px; padding: 0 6px; }
+  .o3-react.nudge { animation: o3-shake .3s 2; }
+  .o3-cam button:focus-visible, .o3-react button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+  @keyframes o3-shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+  @media (max-width: 900px) { .o3-map canvas { display: none; } .o3-map { bottom: 12px; } }
+  @keyframes o3-pop { from { opacity: 0; transform: scale(.5); } }
+  @keyframes o3-dot { 50% { opacity: .25; transform: translateY(-2px); } }
+  @keyframes o3-bounce { to { transform: translateY(-8px); } }
+  @keyframes o3-rise { 0% { opacity: 0; transform: scale(.5); } 12% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-46px); } }
+  @media (prefers-reduced-motion: reduce) { .o3-overlay * { animation: none !important; transition: none !important; } }
+  #hint { position: absolute; left: 16px; bottom: 16px; max-width: calc(100% - 420px); color: var(--on3); font-size: 12px; pointer-events: none; } /* clear of #view */
   #view { position: absolute; right: 16px; bottom: 12px; z-index: 5; display: flex; gap: 4px; padding: 4px; border-radius: 16px; background: var(--s2); }
   #view button { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 0; border-radius: 12px; background: none; color: var(--on2); font-size: 12px; font-weight: 500; cursor: pointer; transition: background-color .15s var(--ease), color .15s var(--ease); }
   #view button:hover { background: var(--s4); color: var(--on); }
@@ -65,7 +108,18 @@
   #view kbd, kbd { font-size: 10px; line-height: 1; padding: 2px 4px; border-radius: 4px; border: 1px solid var(--outline); color: var(--on3); }
   #view svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; }
   @media (prefers-reduced-motion: reduce) { body, .banner, #hud * { transition: none !important; animation: none !important; } }
-  @media (max-width: 900px) { body { --side: 0px; } #view .side-btn { display: none; } }
+  /* header: drop secondary info before anything clips (mode pill's title carries the deploy text) */
+  @media (max-width: 1500px) { #deployPill, #clock { display: none; } }
+  @media (max-width: 1240px) { #modePill { display: none; } #idea { min-width: 140px; } select.btn { max-width: 140px; } }
+  /* HUD: only the current step keeps its label */
+  @media (max-width: 1400px) { #hud .steps li:not(.now) { font-size: 0; gap: 0; padding-right: 4px; } }
+  /* small screens: the side sheet moves under the stage instead of disappearing */
+  @media (max-width: 900px) {
+    body { --top: auto; grid-template: "top" var(--top) "stage" minmax(240px, 1fr) "side" 30vh "feed" min(var(--feed), 15vh) / 1fr; }
+    body.no-side, body.immersive { grid-template-rows: var(--top) 1fr 0 min(var(--feed), 15vh); }
+    header { flex-wrap: wrap; padding: 8px 16px; } #idea { flex-basis: 100%; max-width: none; order: 9; }
+    #hint { display: none; }
+  }
 
   /* side sheet */
   aside { grid-area: side; background: var(--s1); display: flex; flex-direction: column; min-height: 0; }
@@ -144,7 +198,7 @@
   <span id="stagePill" class="pill">Stage: <b>Idle</b></span>
   <span id="modePill" class="pill"></span>
   <span id="deployPill" class="pill"></span>
-  <input id="idea" placeholder="Describe a product idea, like a habit tracker for remote teams" aria-label="Product idea" autocomplete="off">
+  <input id="idea" placeholder="Describe a product idea, like a habit tracker for remote teams" aria-label="Product idea" autocomplete="off" maxlength="2000">
   <button id="runBtn" class="btn primary"><svg class="i" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></svg>Run company</button>
   <button id="stopBtn" class="btn danger" disabled><svg class="i" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>Stop</button>
   <span class="grow"></span>
@@ -157,14 +211,14 @@
   <button id="vSide" class="side-btn" aria-pressed="true" title="Show or hide the side panel (P)"><svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M10 2.5v11"/></svg>Panel <kbd>P</kbd></button>
   <button id="vFeed" aria-pressed="true" title="Show or hide the activity feed (L)"><svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M1.5 10h13"/></svg>Feed <kbd>L</kbd></button>
   <button id="vFull" aria-pressed="false" title="Full screen (F) · Esc to exit"><svg viewBox="0 0 16 16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg><span>Full screen</span> <kbd>F</kbd></button>
-</div><div id="hint">Click a person to see their work. Click the conference room for the meeting transcript. Scroll to zoom, drag to pan</div></main>
+</div><div id="hint">Click a person to fly in, hover a monitor to peek. Keys: 1–0 rooms, H office, T top, W walk. Drag to orbit, scroll to zoom</div></main>
 <aside>
-  <div class="tabs"><button data-tab="inspector" class="on">Inspector</button><button data-tab="company">Company</button><button data-tab="product">Product</button></div>
+  <div class="tabs" role="tablist"><button role="tab" aria-selected="true" data-tab="inspector" class="on">Inspector</button><button role="tab" aria-selected="false" data-tab="company">Company</button><button role="tab" aria-selected="false" data-tab="product">Product</button></div>
   <div id="side"></div>
 </aside>
 <section id="feed"></section>
 <dialog id="meeting"><div id="meetingBody"></div><form method="dialog" style="text-align:right;margin-top:12px"><button class="btn">Close</button></form></dialog>
-<script src="/vendor/phaser.js"></script>
+<script type="importmap">{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }</script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

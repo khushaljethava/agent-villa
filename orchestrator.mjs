@@ -119,8 +119,9 @@ Every file belongs to exactly one developer. Keep it small: 4-10 files total. Le
     say('handoff', 'priya', 'maya', 'Execution plan is ready');
     for (const d of DEVS) if (scopes[d].length) say('handoff', 'arjun', d, `You own ${scopes[d].join(', ')}`);
     say('handoff', 'rohan', 'aarav', 'Acceptance criteria for QA');
-    say('handoff', 'kunal', DEVS[0], 'Copy + meta for the page');
-    say('handoff', 'vikram', DEVS[3], 'Pricing plans to render');
+    // Hand copy/pricing to devs who actually own files (an empty scope means nobody to hand to).
+    say('handoff', 'kunal', DEVS.find(d => scopes[d].length) || 'arjun', 'Copy + meta for the page');
+    say('handoff', 'vikram', DEVS.findLast(d => scopes[d].length) || 'arjun', 'Pricing plans to render');
 
     // 4. Build in parallel (devs) + growth
     stage('Build');
@@ -164,6 +165,8 @@ Every file belongs to exactly one developer. Keep it small: 4-10 files total. Le
             '{"summary":str,"bugs":[{"owner":"dev|isha|sameer|neel","title":str,"detail":str}]}', { log: d.log, owners: Object.fromEntries([...files].map(([p, f]) => [p, f.owner])) },
             { summary: 'Routed the build error.', bugs: [] });
           bugs = (triage.bugs || []).map(b => ({ ...b, by: 'om', severity: 'high' }));
+          // Triage found no owner: hand the log to the CTO (unscoped) instead of redeploying unchanged code.
+          if (!bugs.length) bugs = [{ owner: 'arjun', title: 'Deploy failed', detail: String(d.log).slice(-2000), by: 'om', severity: 'high' }];
           url = null;
         }
       } else {
@@ -173,7 +176,8 @@ Every file belongs to exactly one developer. Keep it small: 4-10 files total. Le
 
       if (url) {
         say('qa.started', 'aarav', null, `Testing ${url}`);
-        ev = await inspect(url, runDir);
+        ev = await inspect(url, runDir, signal);
+        if (signal.aborted) throw new Error('stopped');
         say('qa.evidence', 'aarav', null, `${ev.consoleErrors.length + ev.pageErrors.length} errors, ${ev.a11y.length} a11y findings, mobile overflow ${ev.mobileOverflowPx}px`, { ...ev, text: undefined });
         const qaSchema = '{"summary":str,"pass":bool,"bugs":[{"owner":"dev|isha|sameer|neel","title":str,"detail":str,"severity":"high|low"}]}';
         const rule = 'Only mark severity "high" for problems that break the product or clearly fail your area. Assign each bug to the developer who owns the file (see owners).';
@@ -190,7 +194,13 @@ Every file belongs to exactly one developer. Keep it small: 4-10 files total. Le
           ask('farah', `Review the code for bugs, broken references and security problems. ${rule}`, qaSchema, { ...evBase, files: snapshot() },
             { summary: 'No security issues found.', pass: true, bugs: [] }),
         ]);
-        verdicts.forEach((v, i) => (v.bugs || []).forEach(b => b.severity === 'high' && bugs.push({ ...b, by: QA[i] })));
+        // A verdict of pass:false blocks shipping even if the agent only filed low-severity bugs (or none).
+        verdicts.forEach((v, i) => {
+          const failed = v.pass === false;
+          const own = (v.bugs || []).filter(b => failed || b.severity === 'high');
+          if (failed && !own.length) own.push({ owner: 'arjun', title: v.summary || 'QA check failed', detail: v.summary || '' });
+          own.forEach(b => bugs.push({ ...b, severity: 'high', by: QA[i] }));
+        });
       }
 
       for (const b of bugs) say('qa.bug', b.by, DEVS.includes(b.owner) ? b.owner : 'arjun', b.title, b);

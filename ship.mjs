@@ -23,9 +23,12 @@ export function deploy(dir, signal) {
   });
 }
 
-export async function inspect(url, outDir) {
+export async function inspect(url, outDir, signal) {
   const browser = await chromium.launch();
+  const onAbort = () => browser.close().catch(() => {}); // Stop: kill the browser so the run ends now, not in ~45s
+  signal?.addEventListener('abort', onAbort, { once: true });
   try {
+    if (signal?.aborted) throw new Error('stopped');
     const ev = { url, consoleErrors: [], pageErrors: [], failedRequests: [] };
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     page.on('console', m => m.type() === 'error' && ev.consoleErrors.push(m.text().slice(0, 300)));
@@ -60,6 +63,7 @@ export async function inspect(url, outDir) {
     await page.screenshot({ path: `${outDir}/mobile.png` });
     return ev;
   } finally {
-    await browser.close();
+    signal?.removeEventListener('abort', onAbort);
+    await browser.close().catch(() => {});
   }
 }
